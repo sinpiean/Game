@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Dobedo Runner Rush! - Game Design Document</title>
+
+    <style>
+        /* ========================================================= */
+        /* == 1. CSS STYLING (ฉากวิ่งถูกปรับให้ควบคุมเฟรมด้วย JS) == */
+        /* ========================================================= */
+
+        :root{
+            --color-primary: #4CAF50;
+            --color-bg-dark: #0d1117;
+            --color-text: #c9d1d9;
+        }
+
+        html,body{
+            height:100%;
+            margin:0;
+            padding:0;
+        }
+
+        body{
+            font-family: Arial, sans-serif;
+            background-color: var(--color-bg-dark);
+            color: var(--color-text);
+            text-align:center;
+            overflow:hidden;
+        }
+
+        /* Intro */
+        #intro-header{
+            height:100vh;
+            display:flex;
+            flex-direction:column;
+            justify-content:center;
+            align-items:center;
+            transition:opacity 1s ease-out;
+            font-size:1.5em;
+        }
+        #game-title-container{
+            overflow:hidden;
+            white-space:nowrap;
+            border-right:.15em solid var(--color-primary);
+            margin:0 auto;
+            letter-spacing:.15em;
+            animation: typing 4s steps(28,end), blink-caret .75s step-end infinite;
+            max-width: fit-content;
+        }
+        #game-title{ font-size:2.5em; color:var(--color-primary); margin:0; }
+        @keyframes typing{ from{ width:0 } to{ width:100% } }
+        @keyframes blink-caret{ from,to{ border-color:transparent } 50%{ border-color:var(--color-primary) } }
+
+        /* Dialogue Scene */
+        #dialogue-scene{
+            position:fixed;
+            inset:0;
+            overflow:hidden;
+            background-color:var(--color-bg-dark);
+            display:none;
+            opacity:0;
+            transition:opacity 1s ease-in-out;
+            z-index:10;
+        }
+        #scene-background{
+            position:absolute;
+            inset:0;
+            transform:scale(1);
+            transition: background-image .5s ease-in-out, transform .5s ease-in-out;
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+        }
+
+        /* Zoom Animations */
+        @keyframes zoomInEffect { from{ transform: scale(1) } to{ transform: scale(1.08) } }
+        @keyframes zoomOutEffect{ from{ transform: scale(1.08) } to{ transform: scale(1) } }
+        .zoom-in { animation: zoomInEffect 4s linear forwards; }
+        .zoom-out{ animation: zoomOutEffect 4s linear forwards; }
+
+        @keyframes zoomSlightInEffect { from{ transform: scale(1) } to{ transform: scale(1.03) } }
+        @keyframes zoomSlightOutEffect{ from{ transform: scale(1.03) } to{ transform: scale(1) } }
+        .zoom-slight-in { animation: zoomSlightInEffect 4s linear forwards; }
+        .zoom-slight-out { animation: zoomSlightOutEffect 4s linear forwards; }
+
+        /* Characters & Dialogue box */
+        #char-left, #char-right{
+            position:absolute;
+            bottom:120px;
+            height:70vh;
+            max-height:550px;
+            opacity:0;
+            filter: drop-shadow(0 0 10px rgba(0,0,0,.5));
+            transition: opacity .5s ease-out, transform .5s ease-out, filter .3s ease;
+            z-index:20;
+            object-fit:contain;
+        }
+        #char-left{ left:5%; transform: translateX(-100%) scaleX(1); }
+        #char-right{ right:5%; transform: translateX(100%) scaleX(1); }
+        .char-active{ opacity:1 !important; transform: translateX(0) !important; }
+        .speaking{ filter: drop-shadow(0 0 15px var(--color-primary)); }
+        .non-speaking{ opacity:.6; filter: grayscale(100%) brightness(.7); }
+
+        #dialogue-box{
+            position:absolute;
+            left:0;
+            bottom:0;
+            width:100%;
+            min-height:120px;
+            background: rgba(0,0,0,.9);
+            border-top:3px solid var(--color-primary);
+            padding:15px 30px;
+            box-sizing:border-box;
+            text-align:left;
+            z-index:30;
+        }
+        #speaker-name{
+            display:block;
+            font-weight:bold;
+            color:var(--color-primary);
+            margin-bottom:5px;
+            font-size:1.3em;
+            text-shadow:0 0 5px rgba(0,0,0,.7);
+        }
+        #dialogue-text{ font-size:1.1em; min-height:50px; }
+
+        /* ========================================================= */
+        /* == RUNNING SCENE (ปรับให้ใช้ JS ควบคุมเฟรม) == */
+        /* ========================================================= */
+        #running-scene{
+            position:fixed;
+            inset:0;
+            background-color:#303030; /* พื้นหลังสีฟ้าสดใส */
+            display:none;
+            z-index:100;
+            justify-content:center;
+            align-items:center;
+            overflow:hidden;
+        }
+
+        #runner-sprite-container{
+            position:absolute;
+            bottom:25%;
+            left:50%;
+            transform: translateX(-50%);
+            z-index:110;
+            width:150px;
+            height:150px;
+            display:flex;
+            justify-content:center;
+            align-items:center;
+        }
+
+        #runner-sprite{
+            width:150px; /* ขนาดเฟรมเดียว */
+            height:150px; /* ขนาดเฟรมเดียว */
+            background-image: url('RunMainSpriteSheet.png');
+            background-repeat:no-repeat;
+            background-position: 0 0; /* เริ่มต้นที่เฟรม 0 */
+            background-size: 450px 450px; /* ขนาดรวมของ Sprite Sheet 3x3 (150*3 = 450) */
+            transform-origin: center;
+            transform: scale(2); /* ขยายภาพเป็น 2 เท่า */
+        }
+        
+        /* Start button */
+        #start-button{
+            display:none;
+            position:absolute;
+            top:25%;
+            left:50%;
+            transform: translate(-50%,-50%);
+            padding:15px 30px;
+            font-size:2em;
+            font-weight:bold;
+            color: var(--color-bg-dark);
+            background-color: var(--color-primary);
+            border:none;
+            border-radius:8px;
+            cursor:pointer;
+            box-shadow:0 4px 15px rgba(76,175,80,.6);
+            transition: background-color .3s, transform .3s;
+            z-index:120;
+        }
+        #start-button:hover{ background-color:#66BB6A; transform: translate(-50%,-50%) scale(1.05); }
+
+        /* Responsive adjustments (เล็กน้อย) */
+        @media (max-width:700px){
+            #char-left, #char-right{ bottom:80px; height:45vh; max-height:350px; }
+            #runner-sprite{ transform: scale(1.3); }
+            #runner-sprite-container{ bottom:18%; }
+            #speaker-name{ font-size:1.1em; }
+            #dialogue-text{ font-size:1em; }
+        }
+    </style>
+</head>
+<body>
+
+    <header id="intro-header">
+        <h1>Game Title</h1>
+        <div id="game-title-container">
+            <h2 id="game-title">Dobedo Runner Rush!</h2>
+        </div>
+    </header>
+
+    <div id="dialogue-scene">
+        <div id="scene-background"></div>
+
+        <img id="char-left" src="" alt="Character Left">
+        <img id="char-right" src="" alt="Character Right">
+
+        <div id="dialogue-box">
+            <span id="speaker-name"></span>
+            <div id="dialogue-text"></div>
+        </div>
+    </div>
+
+    <div id="running-scene" aria-hidden="true">
+        <div id="runner-sprite-container">
+            <div id="runner-sprite" role="img" aria-label="Runner sprite"></div>
+        </div>
+
+        <button id="start-button" onclick="endRunningScene()">START</button>
+    </div>
+
+    <main id="gdd-main-content"></main>
+
+    <script>
+        /* ========================================================= */
+        /* == 2. JAVASCRIPT LOGIC (ปรับความเร็วการเปลี่ยนเฟรม) == */
+        /* ========================================================= */
+        document.addEventListener('DOMContentLoaded', () => {
+            const introHeader = document.getElementById('intro-header');
+            const dialogueScene = document.getElementById('dialogue-scene');
+            const speakerName = document.getElementById('speaker-name');
+            const dialogueText = document.getElementById('dialogue-text');
+            const charLeft = document.getElementById('char-left');
+            const charRight = document.getElementById('char-right');
+            const sceneBackground = document.getElementById('scene-background');
+            const runningScene = document.getElementById('running-scene');
+            const startButton = document.getElementById('start-button');
+            const runnerSprite = document.getElementById('runner-sprite');
+
+            let currentDialogueIndex = 0;
+            let typingInterval = null;
+
+            // ** ตัวแปรสำหรับควบคุมเฟรมวิ่ง **
+            let currentFrame = 0;
+            const totalFrames = 9;
+            const frameSize = 150; // 150px (ขนาดของแต่ละเฟรมในสไปรท์ชีท)
+
+            // --- ฟังก์ชันสำหรับเปลี่ยนเฟรม (เฟรมต่อเฟรม) ---
+            function nextFrame() {
+                // คำนวณเฟรมถัดไป (วนกลับไปเฟรม 0 เมื่อถึงเฟรมสุดท้าย)
+                currentFrame = (currentFrame + 1) % totalFrames;
+
+                // คำนวณตำแหน่ง X และ Y ของ background-position สำหรับสไปรท์ชีท 3x3
+                const col = currentFrame % 3; // คอลัมน์ (0, 1, 2)
+                const row = Math.floor(currentFrame / 3); // แถว (0, 1, 2)
+
+                const posX = col * frameSize * -1;
+                const posY = row * frameSize * -1;
+                
+                runnerSprite.style.backgroundPosition = `${posX}px ${posY}px`;
+            }
+
+
+            // --- ข้อมูลบทสนทนา (กำหนดดีเลย์และการซูม) ---
+            const dialogueData = [
+                // ฉาก 1: มหาวิทยาลัย/หลังมอ
+                { speaker: 'พอร์ช', text: 'เห้ยนั่นอะไรวะเพื่อน', charL: 'ภาพร่าง2.png', charR: 'BedChibiTest.png', active: 'L', bg: 'Untitled278_20251104153109.png', delay: 3500, zoom: 'in', zoomType: 'slight' },
+                { speaker: 'เบด', text: 'เอ่อไม่รู้ดิ เขาก่อสร้างไรวะแต่เหมือนใกล้เสร็จละนะ', charL: 'ภาพร่าง2.png', charR: 'BedChibiTest.png', active: 'R', delay: 4000, flipR: true, zoomType: 'slight' },
+                { speaker: 'พอร์ช', text: 'เข้าไปดูใกล้ๆปะ', charL: 'ภาพร่าง2.png', charR: 'BedChibiTest.png', active: 'L', delay: 2500, zoom: 'in', zoomType: 'slight' },
+                { speaker: 'เบด', text: 'เอาดิ', charL: 'ภาพร่าง2.png', charR: 'BedChibiTest.png', active: 'R', delay: 2000, flipR: true, zoomType: 'slight' },
+
+                // ฉาก 2: แอบดู
+                { speaker: 'บรรยาย', text: 'ทั้งสองแอบเข้าไปดูใกล้ๆ จากที่มองดูเหมือนภายในจะเสร็จแล้วแต่เหลือรอบนอก ที่ยังปรับปรุงอยู่ พร้อมมีป้ายเตือนติดไว้ว่า "กำลังก่อสร้างห้ามเข้า"', bg: 'Railing.png', active: 'None', delay: 3000, zoom: 'in', zoomType: 'slight' },
+                { speaker: 'บรรยาย', text: 'แต่ว่าแหมพวกเรามันก็เด็กไม่อยู่ในกรอบซะด้วยสิ เบดกับพอร์ชมองตากันเหมือนรู้ใจ พอร์ชหยิบโทรศัพท์ขึ้นมาโทรเรียกแก๊งเพื่อนๆให้มาเจอกันที่หลังมอ', bg: 'Untitled278_20251104153109.png', active: 'None', delay: 3000, zoomType: 'slight' },
+                { speaker: 'บรรยาย', text: 'เวลาผ่านไป 1 ชั่วโมง ตอนนี้เวลาประมาณ 17:30 อีกสักพักก็ค่ำแล้วดูเหมาะแก่การแอบเข้าไปสำรวจ เบดกับพอร์ชนั่งรอเพื่อนอย่างเบื่อหน่ายอยู่แถวนั้น', charL: 'ภาพร่าง2.png', charR: 'BedChibiTest.png', active: 'Both', delay: 3000, zoom: 'in', zoomType: 'slight' },
+
+                // ฉาก 3: ลีฟมาถึง
+                { speaker: 'ลีฟ', text: 'มาแล้วๆ!!', charL: 'ภาพร่าง2.png', charR: 'Living_Art.png', active: 'R', bg: 'Untitled278_20251104153109.png', delay: 3000, zoom: 'in', zoomType: 'slight' },
+                { speaker: 'พอร์ช', text: 'อ่าว แล้วคนอื่นอะ', charL: 'ภาพร่าง2.png', charR: 'Living_Art.png', active: 'L', delay: 3000, zoomType: 'slight' },
+                { speaker: 'เบด', text: 'โดนบิดอีกแล้วชัวร์ มาไงอะลีฟอย่าบอกว่าวิ่งมา', charL: 'BedChibiTest.png', charR: 'Living_Art.png', active: 'L', delay: 4000, zoom: 'in', zoomType: 'slight' },
+                { speaker: 'ลีฟ', text: 'ก็นะต้องออกกำลังกายบ้างหน่อย อยู่แต่หน้าคอมไม่ค่อยดีเท่าไหร่', charL: 'BedChibiTest.png', charR: 'Living_Art.png', active: 'R', delay: 4500, flipR: true, zoomType: 'slight' },
+                { speaker: 'พอร์ช', text: 'ช่างเถอะ งั้นเราเข้าไปกันดีกว่า แอบเข้าไปอย่าให้โดนจับได้นะ ไม่น่ามีใครอยู่แถวนี้ตอนนี้', charL: 'ภาพร่าง2.png', charR: 'Living_Art.png', active: 'L', delay: 5000, zoom: 'in', zoomType: 'slight' },
+
+                // ฉาก 4: กำลังจะเข้าคอนโด
+                { speaker: 'ลีฟ', text: 'นี่มันอะไร ทริปสำรวจสถานที่ใหม่หรอ', charL: 'ภาพร่าง2.png', charR: 'Living_Art.png', active: 'R', delay: 3500, flipR: true, zoomType: 'slight' },
+                { speaker: 'พอร์ช', text: 'อ่าห้ะ เราจะได้รู้ก่อนใครไง เล่นสร้างใหม่หมดขนาดนี้', charL: 'ภาพร่าง2.png', charR: 'Living_Art.png', active: 'L', delay: 3500, zoom: 'in', zoomType: 'slight' },
+                { speaker: 'เบด', text: 'นี่ ละถ้าโดนจับได้ทำไงอะ...', charL: 'BedChibiTest.png', charR: 'Living_Art.png', active: 'L', delay: 3000, zoom: 'in', zoomType: 'slight' },
+
+                // ฉาก 5: โดนจับได้ -> รปภ. ปรากฏตัว
+                { speaker: 'ยาม', text: 'เห้ย!!! นักศึกษาทำอะไรน่ะ!! หยุดเดี๋ยวนี้!!', charR: 'klipartz.com.png', active: 'R', bg: 'Railing.png', delay: 2000, zoom: 'in', zoomType: 'slight' },
+                { speaker: 'เบด', text: 'ไอXทักทำไมเนี่ย ปากพาซวยจริง ก็วิ่งดิ!!!', active: 'None', delay: 1000, run: true },
+
+                // ฉากจบ
+                { speaker: 'END', text: 'จบฉาก' }
+            ];
+
+            // --- ฟังก์ชันหลัก ---
+            function startDialogue(){
+                introHeader.style.opacity = '0';
+                setTimeout(()=>{
+                    introHeader.style.display = 'none';
+                    dialogueScene.style.display = 'block';
+                    // small delay to allow CSS transition
+                    setTimeout(()=>{ dialogueScene.style.opacity = '1'; }, 50);
+                    nextDialogue();
+                }, 1000);
+            }
+
+            function nextDialogue(){
+                if (typingInterval) {
+                    clearInterval(typingInterval);
+                    typingInterval = null;
+                }
+
+                if (currentDialogueIndex >= dialogueData.length){
+                    endDialogueScene();
+                    return;
+                }
+
+                const dialogue = dialogueData[currentDialogueIndex];
+
+                if (dialogue.run){
+                    // เปิดฉากวิ่งเมื่อเจอค่า run: true
+                    startRunningScene();
+                    currentDialogueIndex++;
+                    return;
+                }
+
+                // background
+                if (dialogue.bg){
+                    sceneBackground.style.backgroundImage = `url('${dialogue.bg}')`;
+                } else {
+                    // หากไม่มี bg กำหนด ให้ลบพื้นหลังออก
+                    sceneBackground.style.backgroundImage = 'none';
+                }
+
+
+                // reset zoom classes then add the right one
+                sceneBackground.classList.remove('zoom-in','zoom-out','zoom-slight-in','zoom-slight-out');
+                let zoomEffectClass = '';
+                if (dialogue.zoomType === 'slight'){
+                    zoomEffectClass = dialogue.zoom === 'in' ? 'zoom-slight-in' : 'zoom-slight-out';
+                } else {
+                    zoomEffectClass = dialogue.zoom === 'in' ? 'zoom-in' : 'zoom-out';
+                }
+                if (dialogue.zoom || dialogue.zoomType) sceneBackground.classList.add(zoomEffectClass);
+
+                // characters
+                updateCharacters(dialogue);
+
+                // typing
+                speakerName.textContent = (dialogue.speaker === 'บรรยาย') ? '...' : dialogue.speaker;
+                typeTextAndAutoAdvance(dialogue.text, dialogue.delay || 2000);
+
+                currentDialogueIndex++;
+            }
+
+            function updateCharacters(dialogue){
+                // reset classes
+                charLeft.classList.remove('char-active','speaking','non-speaking');
+                charRight.classList.remove('char-active','speaking','non-speaking');
+
+                // set images (if provided) and initial off-screen transforms
+                if (dialogue.charL){
+                    charLeft.src = dialogue.charL;
+                    // prepare off-screen left (we set final transform later)
+                    charLeft.style.transform = 'translateX(-100%) scaleX(' + (dialogue.flipL ? '1' : '-1') + ')';
+                    charLeft.style.opacity = 0;
+                } else {
+                    charLeft.src = '';
+                    charLeft.style.opacity = 0;
+                }
+
+                if (dialogue.charR){
+                    charRight.src = dialogue.charR;
+                    charRight.style.transform = 'translateX(100%) scaleX(' + (dialogue.flipR ? '-1' : '1') + ')';
+                    charRight.style.opacity = 0;
+                } else {
+                    charRight.src = '';
+                    charRight.style.opacity = 0;
+                }
+
+                // apply active/non-active states
+                const active = dialogue.active || 'None';
+
+                if (active === 'L' || active === 'Both'){
+                    if (charLeft.src){
+                        charLeft.classList.add('char-active');
+                        charLeft.style.transform = 'translateX(0) scaleX(' + (dialogue.flipL ? '1' : '-1') + ')';
+                        charLeft.style.opacity = 1;
+                        charLeft.classList.add(active === 'L' ? 'speaking' : 'non-speaking');
+                    }
+                    if (charRight.src) charRight.classList.add('non-speaking');
+                } else if (charLeft.src){
+                    charLeft.classList.add('non-speaking');
+                }
+
+                if (active === 'R' || active === 'Both'){
+                    if (charRight.src){
+                        charRight.classList.add('char-active');
+                        charRight.style.transform = 'translateX(0) scaleX(' + (dialogue.flipR ? '-1' : '1') + ')';
+                        charRight.style.opacity = 1;
+                        charRight.classList.add(active === 'R' ? 'speaking' : 'non-speaking');
+                    }
+                    if (charLeft.src) charLeft.classList.add('non-speaking');
+                } else if (charRight.src){
+                    charRight.classList.add('non-speaking');
+                }
+
+                if (active === 'None' || dialogue.speaker === 'บรรยาย'){
+                    charLeft.style.opacity = 0;
+                    charRight.style.opacity = 0;
+                }
+            }
+
+            function typeTextAndAutoAdvance(text, delay){
+                dialogueText.textContent = '';
+                let i = 0;
+                const speed = 30;
+                typingInterval = setInterval(()=>{
+                    if (i < text.length){
+                        dialogueText.textContent += text.charAt(i);
+                        i++;
+                    } else {
+                        clearInterval(typingInterval);
+                        typingInterval = null;
+                        setTimeout(nextDialogue, delay || 2000);
+                    }
+                }, speed);
+            }
+
+            // ** ฟังก์ชันสำหรับเริ่มฉากวิ่ง (ปรับปรุงความเร็วแล้ว) **
+            function startRunningScene(){
+                // hide dialogue
+                dialogueScene.style.opacity = '0';
+                setTimeout(()=>{
+                    dialogueScene.style.display = 'none';
+                    // show running scene
+                    runningScene.style.display = 'flex';
+                    
+                    // (ใหม่) ตั้งค่าเฟรมแรกและเริ่มเปลี่ยนเฟรมช้าๆ ด้วย JS
+                    currentFrame = 0;
+                    runnerSprite.style.backgroundPosition = '0 0';
+                    
+                    // *** ปรับปรุงความเร็ว: เปลี่ยนเฟรมทุก 150ms (จากเดิม 300ms) ***
+                    const frameInterval = setInterval(nextFrame, 150); 
+
+                    // เก็บ Interval ID ไว้เพื่อหยุดเมื่อจบฉาก
+                    runnerSprite.dataset.intervalId = frameInterval; 
+
+                    // small delay before showing start button
+                    setTimeout(()=> { startButton.style.display = 'block'; }, 400);
+                }, 500);
+            }
+
+            // ** ฟังก์ชันสำหรับจบฉากวิ่ง (ปรับปรุงแล้ว) **
+            window.endRunningScene = function(){
+                // (ใหม่) ยกเลิกการเปลี่ยนเฟรมอัตโนมัติ
+                const intervalId = runnerSprite.dataset.intervalId;
+                if (intervalId) {
+                    clearInterval(parseInt(intervalId));
+                    runnerSprite.dataset.intervalId = '';
+                }
+                
+                runningScene.style.display = 'none';
+                startButton.style.display = 'none';
+                alert("Game Start! เข้าสู่หน้าเกม");
+            }
+
+            function endDialogueScene(){
+                startRunningScene();
+            }
+
+            // start after intro
+            const introDuration = 4000;
+            setTimeout(()=>{ startDialogue(); }, introDuration + 500);
+        });
+    </script>
+</body>
+</html>
